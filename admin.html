@@ -1,0 +1,588 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-12">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pro Bingo - Admin Panel</title>
+    <script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@700&family=Poppins:wght@400;600&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --bg-dark: #0a0e1a; /* Even darker background */
+            --bg: #0f172a;
+            --card: #1c253b; /* Slightly lighter card for contrast */
+            --border: #334155;
+            --text: #f1f5f9;
+            --text-light: #94a3b8; /* Lighter grey for secondary text */
+            --brand: #6366f1; /* Indigo */
+            --brand-hover: #4f46e5;
+            --success: #22c55e;
+            --danger: #ef4444;
+            --warning: #f59e0b;
+            --info: #3b82f6;
+            --shadow: rgba(0, 0, 0, 0.3);
+            --transition-speed: 0.3s;
+        }
+        body {
+            margin: 0;
+            font-family: 'Poppins', sans-serif;
+            background: var(--bg-dark); /* Use darker background */
+            color: var(--text);
+            height: 100vh;
+            overflow: hidden;
+            font-size: 14px;
+            line-height: 1.6;
+        }
+        
+        #dashboard-view { display: flex; width:100%; height:100%; }
+
+        /* Sidebar */
+        .sidebar {
+            width: 280px; /* Slightly wider sidebar */
+            background: var(--bg);
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            border-right: 1px solid var(--border);
+            box-shadow: 2px 0 10px var(--shadow);
+            z-index: 100;
+        }
+        .logo {
+            font-family: 'Orbitron';
+            font-size: 28px; /* Larger logo */
+            color: var(--brand);
+            margin-bottom: 50px; /* More space below logo */
+            text-align: center;
+            letter-spacing: 1px;
+            text-shadow: 0 0 5px var(--brand);
+        }
+        .nav-item {
+            padding: 14px 20px; /* More padding */
+            margin-bottom: 8px; /* More margin */
+            cursor: pointer;
+            border-radius: 10px; /* Softer corners */
+            transition: background var(--transition-speed), color var(--transition-speed), transform var(--transition-speed);
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        .nav-item:hover {
+            background: var(--brand-hover);
+            color: white;
+            transform: translateX(5px); /* Slight hover effect */
+        }
+        .nav-item.active {
+            background: var(--brand);
+            color: white;
+            font-weight: 600;
+            box-shadow: 0 4px 8px var(--shadow);
+        }
+        
+        /* Main Content */
+        .main { flex: 1; padding: 30px; overflow-y: auto; position: relative; }
+        .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 30px; padding-bottom: 20px; border-bottom: 1px solid var(--border); }
+        h2 { font-size: 2em; margin: 0; color: var(--text); }
+        h3 { font-size: 1.5em; margin-top: 30px; margin-bottom: 15px; color: var(--text); }
+        .connection-status { display: flex; align-items: center; gap: 5px; font-weight: 600; }
+        .connection-status.connected { color: var(--success); }
+        .connection-status.disconnected { color: var(--danger); }
+
+        .stat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 25px; margin-bottom: 40px; }
+        .stat-card {
+            background: var(--card);
+            padding: 25px;
+            border-radius: 15px;
+            border: 1px solid var(--border);
+            box-shadow: 0 5px 15px var(--shadow);
+            transition: transform var(--transition-speed);
+        }
+        .stat-card:hover { transform: translateY(-5px); }
+        .stat-label { color: var(--text-light); font-size: 0.9em; margin-bottom: 8px; }
+        .stat-val { font-family: 'Orbitron'; font-size: 32px; margin-top: 0; letter-spacing: 0.5px; }
+        
+        /* Tables */
+        .data-table {
+            width: 100%;
+            border-collapse: separate; /* Use separate for border-radius on tbody/thead */
+            border-spacing: 0;
+            background: var(--card);
+            border-radius: 15px;
+            overflow: hidden; /* Ensures rounded corners are visible */
+            box-shadow: 0 5px 15px var(--shadow);
+        }
+        .data-table th, .data-table td {
+            padding: 15px 20px;
+            text-align: left;
+            border-bottom: 1px solid var(--border);
+        }
+        .data-table th {
+            background: var(--brand); /* Brand color for table headers */
+            color: white;
+            font-weight: 600;
+            font-size: 13px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+        .data-table tbody tr:last-child td { border-bottom: none; } /* No border on last row */
+        .data-table tbody tr:nth-child(even) { background-color: rgba(0,0,0,0.1); } /* Zebrastriping */
+        .data-table tbody tr:hover { background-color: rgba(var(--brand), 0.2); cursor: pointer; } /* Hover effect */
+
+        .badge { padding: 5px 10px; border-radius: 6px; font-size: 11px; font-weight: bold; text-transform: uppercase; letter-spacing: 0.5px; }
+        .badge.dep { background: rgba(34, 197, 94, 0.2); color: var(--success); }
+        .badge.wit { background: rgba(239, 68, 68, 0.2); color: var(--danger); }
+        .badge.game { background: rgba(99, 102, 241, 0.2); color: var(--brand); }
+        
+        /* Auth */
+        #screen-login { width: 100%; height: 100vh; display: flex; align-items: center; justify-content: center; }
+        .auth-box {
+            background: var(--bg);
+            padding: 40px;
+            border-radius: 15px;
+            width: 350px; /* Slightly wider */
+            text-align: center;
+            box-shadow: 0 10px 30px var(--shadow);
+            border: 1px solid var(--border);
+        }
+        .login-logo {
+            font-family: 'Orbitron';
+            font-size: 32px;
+            color: var(--brand);
+            margin-bottom: 30px;
+            text-shadow: 0 0 8px var(--brand);
+        }
+
+        .input-field {
+            width: calc(100% - 20px); /* Adjust for padding */
+            padding: 12px;
+            margin: 10px 0;
+            background: var(--bg-dark);
+            border: 1px solid var(--border);
+            color: var(--text);
+            border-radius: 8px;
+            box-sizing: border-box;
+            transition: border-color var(--transition-speed), box-shadow var(--transition-speed);
+        }
+        .input-field:focus {
+            border-color: var(--brand);
+            outline: none;
+            box-shadow: 0 0 0 2px rgba(99, 102, 241, 0.3);
+        }
+        .btn {
+            background: var(--brand);
+            color: white;
+            border: none;
+            padding: 12px 25px;
+            border-radius: 8px;
+            cursor: pointer;
+            width: 100%;
+            font-weight: bold;
+            font-size: 16px;
+            transition: background var(--transition-speed), transform var(--transition-speed);
+            margin-top: 15px;
+        }
+        .btn:hover {
+            background: var(--brand-hover);
+            transform: translateY(-2px);
+        }
+        .btn-danger { background: var(--danger); }
+        .btn-danger:hover { background: #dc2626; } /* Darker red on hover */
+        .hidden { display: none !important; }
+        
+        /* Notifications */
+        .notif-feed { position: fixed; bottom: 20px; right: 20px; width: 320px; z-index: 2000; pointer-events: none; }
+        .notif-item {
+            background: var(--card);
+            padding: 15px;
+            margin-top: 10px;
+            border-radius: 10px;
+            border-left: 5px solid var(--brand);
+            box-shadow: 0 4px 15px var(--shadow);
+            pointer-events: auto;
+            animation: slideIn 0.3s ease-out;
+        }
+        @keyframes slideIn { from { transform: translateX(100%); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
+        
+        /* Specific elements */
+        #page-title { font-size: 1.8em; }
+        #connection-status { font-weight: 600; }
+        #connection-status.connected { color: var(--success); }
+        #connection-status.disconnected { color: var(--danger); }
+        
+        .main h3 { margin-bottom: 20px; }
+        
+        .data-table th:first-child { border-top-left-radius: 15px; }
+        .data-table th:last-child { border-top-right-radius: 15px; }
+    </style>
+</head>
+<body>
+
+    <div id="loading-screen" style="display: flex; align-items: center; justify-content: center; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: var(--bg); color: var(--text); z-index: 9999;">
+        Loading...
+    </div>
+
+    <div id="screen-login">
+        <div class="auth-box">
+            <div class="login-logo">ADMIN LOGIN</div>
+            <input type="text" id="admin-user" class="input-field" placeholder="Username">
+            <input type="password" id="admin-pass" class="input-field" placeholder="Password">
+            <button class="btn" onclick="login()">ACCESS PANEL</button>
+            <div id="login-msg" style="color: var(--danger); margin-top: 10px;"></div>
+        </div>
+    </div>
+
+    <div id="dashboard-view" class="hidden">
+        <div class="sidebar">
+            <div class="logo">PRO BINGO</div>
+            <div class="nav-item active" onclick="switchTab('dash')">Dashboard</div>
+            <div class="nav-item" onclick="switchTab('users')">User Management</div>
+            <div class="nav-item" onclick="switchTab('pending')">Pending Requests</div>
+            <div class="nav-item" onclick="switchTab('trans')">Transactions</div>
+            <div style="margin-top: auto; padding-top: 20px;">
+                <button class="btn" style="background: var(--danger);" onclick="logout()">Logout</button>
+            </div>
+        </div>
+
+        <div class="main">
+            <div class="header">
+                <h2 id="page-title">Dashboard</h2>
+                <div id="connection-status" style="color: var(--success);">● Connected</div>
+            </div>
+
+            <div id="view-dash">
+                <div class="stat-grid">
+                    <div class="stat-card">
+                        <div style="color: #94a3b8;">Total Users</div>
+                        <div class="stat-val" id="stat-users">0</div>
+                    </div>
+                    <div class="stat-card">
+                        <div style="color: #94a3b8;">Total Deposited</div>
+                        <div class="stat-val" style="color: var(--success);" id="stat-deposits">0 ETB</div>
+                    </div>
+                    <div class="stat-card">
+                        <div style="color: #94a3b8;">Total Withdrawn</div>
+                        <div class="stat-val" style="color: var(--danger);" id="stat-withdrawals">0 ETB</div>
+                    </div>
+                    <div class="stat-card">
+                        <div style="color: #94a3b8;">Pending Requests</div>
+                        <div class="stat-val" style="color: var(--warning);" id="stat-pending-requests">0</div>
+                    </div>
+                </div>
+                <h3>Recent Live Activity</h3>
+                <table class="data-table">
+                    <thead><tr><th>Time</th><th>User</th><th>Type</th><th>Amount</th></tr></thead>
+                    <tbody id="live-feed-body"></tbody>
+                </table>
+            </div>
+
+            <div id="view-users" class="hidden">
+                <div style="display:flex; gap:10px; margin-bottom:15px;">
+                    <input type="text" id="user-search" class="input-field" placeholder="Search by phone or username..." style="width:300px; margin:0;">
+                    <button class="btn" style="width:auto;" onclick="fetchUsers()">Search</button>
+                </div>
+                <table class="data-table">
+                    <thead><tr><th>ID</th><th>Username</th><th>Phone</th><th>Balance</th><th>Action</th></tr></thead>
+                    <tbody id="users-body"></tbody>
+                </table>
+            </div>
+
+            <div id="view-pending" class="hidden">
+                <div style="display:flex; gap:10px; margin-bottom:15px;">
+                    <button class="btn" style="width:auto;" onclick="fetchPendingRequests()">Refresh Pending Requests</button>
+                </div>
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>ID</th>
+                            <th>User ID</th>
+                            <th>Type</th>
+                            <th>Amount</th>
+                            <th>Method</th>
+                            <th>Account Details</th>
+                            <th>Requested At</th>
+                            <th>Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody id="pending-requests-body">
+                        <tr><td colspan="8" style="text-align:center; padding:20px;">No pending requests.</td></tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <div id="view-trans" class="hidden">
+                <button class="btn" style="width:auto; margin-bottom:15px;" onclick="fetchTransactions()">Refresh History</button>
+                <table class="data-table">
+                    <thead><tr><th>ID</th><th>User ID</th><th>Type/Desc</th><th>Amount</th><th>Date</th></tr></thead>
+                    <tbody id="trans-body"></tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <div class="notif-feed" id="notif-feed"></div>
+
+    <script>
+        let socket = null;
+
+        function performLogin(username, password) {
+            if(!username || !password) return;
+            
+            socket = io({ auth: { username, password } });
+
+            socket.on('connect_error', (err) => {
+                document.getElementById('login-msg').innerText = "Invalid Credentials or Connection Failed";
+                socket.disconnect();
+                localStorage.removeItem('adminUser');
+                localStorage.removeItem('adminPass');
+                document.getElementById('loading-screen').classList.add('hidden');
+                document.getElementById('screen-login').classList.remove('hidden');
+            });
+
+            socket.on('connect', () => {
+                localStorage.setItem('adminUser', username);
+                localStorage.setItem('adminPass', password);
+                document.getElementById('loading-screen').classList.add('hidden');
+                document.getElementById('screen-login').classList.add('hidden');
+                document.getElementById('dashboard-view').classList.remove('hidden');
+                refreshStats();
+            });
+
+            socket.on('admin_notification', (data) => {
+                showNotification(data);
+                refreshStats();
+            });
+
+            socket.on('admin_game_state_update', (data) => {
+                // The server now sends specific game start/end events, so this is no longer needed for live activity feed
+            });
+
+            socket.on('admin_game_over', (data) => {
+                // The server now sends specific game start/end events, so this is no longer needed for live activity feed
+            });
+
+            socket.on('admin_initial_game_state', (data) => {
+                // The admin_live_activity_history event now handles populating the live feed.
+                // This event is primarily for initial game state (timers, pot, etc.).
+            });
+
+            socket.on('admin_live_activity_history', (history) => {
+                const tbody = document.getElementById('live-feed-body');
+                tbody.innerHTML = ''; // Clear previous entries
+                history.forEach(activity => {
+                    addLiveActivityToFeed(activity);
+                });
+            });
+
+            socket.on('admin_live_activity_update', (activity) => {
+                addLiveActivityToFeed(activity);
+            });
+
+            socket.on('admin_data_response', (res) => {
+                if(res.type === 'users') renderUsers(res.data);
+                if(res.type === 'stats') renderStats(res.data);
+                if(res.type === 'transactions') renderTransactions(res.data);
+                if(res.type === 'pending_requests') renderPendingRequests(res.data); // Handle pending requests
+            });
+
+            socket.on('admin_new_pending_transaction', (data) => {
+                showNotification({ 
+                    type: data.type === 'deposit' ? '💰 Deposit Request' : '💸 Withdrawal Request', 
+                    message: `User ${data.userId} requested ${formatMoney(data.amount)}` 
+                });
+                refreshStats(); // Update pending count on dashboard
+                if (document.getElementById('view-pending').classList.contains('active')) {
+                    fetchPendingRequests(); // Refresh list if admin is on pending requests tab
+                }
+            });
+        }
+
+        function login() {
+            const username = document.getElementById('admin-user').value;
+            const password = document.getElementById('admin-pass').value;
+            performLogin(username, password);
+        }
+
+        window.onload = function() {
+            document.getElementById('screen-login').classList.add('hidden');
+            document.getElementById('dashboard-view').classList.add('hidden');
+            document.getElementById('loading-screen').classList.remove('hidden'); // Ensure loading is visible
+
+            const user = localStorage.getItem('adminUser');
+            const pass = localStorage.getItem('adminPass');
+            if (user && pass) {
+                performLogin(user, pass);
+            } else {
+                document.getElementById('loading-screen').classList.add('hidden');
+                document.getElementById('screen-login').classList.remove('hidden');
+            }
+        };
+
+        function switchTab(tab) {
+            document.querySelectorAll('.nav-item').forEach(el => el.classList.remove('active'));
+            document.querySelector(`.nav-item[onclick="switchTab('${tab}')"]`).classList.add('active'); // Activate clicked tab
+            
+            document.getElementById('view-dash').classList.add('hidden');
+            document.getElementById('view-users').classList.add('hidden');
+            document.getElementById('view-trans').classList.add('hidden');
+            document.getElementById('view-pending').classList.add('hidden'); // Hide new pending tab
+            
+            document.getElementById('view-' + tab).classList.remove('hidden');
+            
+            if(tab === 'users') fetchUsers();
+            if(tab === 'trans') fetchTransactions();
+            if(tab === 'pending') fetchPendingRequests(); // Fetch for new pending tab
+            if(tab === 'dash') refreshStats();
+        }
+
+        function refreshStats() { socket.emit('admin_request', { type: 'stats' }); }
+        function fetchUsers() { 
+            const searchTerm = document.getElementById('user-search').value;
+            socket.emit('admin_request', { type: 'users', searchTerm: searchTerm }); 
+        }
+        function fetchTransactions() { socket.emit('admin_request', { type: 'transactions' }); }
+        function fetchPendingRequests() { socket.emit('admin_request', { type: 'pending_requests' }); }
+
+        function renderStats(data) {
+            document.getElementById('stat-users').innerText = data.totalUsers;
+            document.getElementById('stat-deposits').innerText = formatMoney(data.totalDeposits);
+            document.getElementById('stat-withdrawals').innerText = formatMoney(data.totalWithdrawals);
+            document.getElementById('stat-pending-requests').innerText = data.pendingRequestsCount; // New stat for pending requests
+        }
+
+        function renderUsers(users) {
+            const tbody = document.getElementById('users-body');
+            tbody.innerHTML = '';
+            if (users.length === 0) {
+                const tr = document.createElement('tr');
+                tr.innerHTML = `<td colspan="5" style="text-align:center; padding:20px;">No users found.</td>`;
+                tbody.appendChild(tr);
+                return;
+            }
+            users.forEach(u => {
+                const tr = document.createElement('tr');
+                tr.innerHTML = `
+                    <td>${u.id}</td>
+                    <td>${u.username}</td>
+                    <td>${u.phone}</td>
+                    <td style="font-family:'Orbitron'; color:var(--brand);">${u.balance}</td>
+                    <td>
+                        <button onclick="deposit(${u.id})" style="padding:5px; background:var(--success); color:white; border:none; border-radius:4px; cursor:pointer;">Deposit</button>
+                        <button onclick="withdraw(${u.id})" style="padding:5px; background:var(--danger); color:white; border:none; border-radius:4px; cursor:pointer;">Withdraw</button>
+                    </td>
+                `;
+                tbody.appendChild(tr);
+            });
+        }
+
+        function renderPendingRequests(requests) {
+            const tbody = document.getElementById('pending-requests-body');
+            tbody.innerHTML = ''; // Clear previous entries
+            if (requests.length === 0) {
+                const tr = document.createElement('tr');
+                tr.innerHTML = `<td colspan="8" style="text-align:center; padding:20px;">No pending requests.</td>`;
+                tbody.appendChild(tr);
+                return;
+            }
+            requests.forEach(req => {
+                const tr = document.createElement('tr');
+                const typeBadgeClass = req.type === 'deposit' ? 'dep' : 'wit';
+                const accountDetails = req.type === 'deposit' 
+                    ? `Num: ${req.account_number}` 
+                    : `Num: ${req.account_number}<br>Name: ${req.account_name}`;
+
+                tr.innerHTML = `
+                    <td>${req.id}</td>
+                    <td>${req.user_id}</td>
+                    <td><span class="badge ${typeBadgeClass}">${req.type.toUpperCase()}</span></td>
+                    <td style="font-family:'Orbitron';">${formatMoney(req.amount)}</td>
+                    <td>${req.payment_method || '-'}</td>
+                    <td>${accountDetails}</td>
+                    <td>${new Date(req.created_at).toLocaleString()}</td>
+                    <td>
+                        <button onclick="approveRequest(${req.id})" class="btn" style="background:var(--success); padding:5px 10px; margin-right:5px; width:auto;">Approve</button>
+                        <button onclick="rejectRequest(${req.id})" class="btn" style="background:var(--danger); padding:5px 10px; width:auto;">Reject</button>
+                    </td>
+                `;
+                tbody.appendChild(tr);
+            });
+        }
+
+        function renderTransactions(transactions) {
+            const tbody = document.getElementById('trans-body');
+            tbody.innerHTML = '';
+            if (transactions.length === 0) {
+                const tr = document.createElement('tr');
+                tr.innerHTML = `<td colspan="5" style="text-align:center; padding:20px;">No transactions found.</td>`;
+                tbody.appendChild(tr);
+                return;
+            }
+            transactions.forEach(tx => {
+                const tr = document.createElement('tr');
+                const typeBadgeClass = tx.amount > 0 ? 'dep' : 'wit';
+                const formattedAmount = formatMoney(tx.amount);
+                const transactionType = tx.description.includes("Deposit") || tx.description.includes("Withdrawal") ? (tx.amount > 0 ? 'Deposit' : 'Withdrawal') : tx.description;
+
+                tr.innerHTML = `
+                    <td>${tx.id}</td>
+                    <td>${tx.user_id}</td>
+                    <td><span class="badge ${typeBadgeClass}">${transactionType}</span></td>
+                    <td style="font-family:'Orbitron'; ${tx.amount > 0 ? 'color:var(--success);' : 'color:var(--danger);'}">${formattedAmount}</td>
+                    <td>${new Date(tx.created_at).toLocaleString()}</td>
+                `;
+                tbody.appendChild(tr);
+            });
+        }
+
+        function deposit(uid) {
+            const amt = prompt("Enter amount to DEPOSIT:");
+            if(amt && !isNaN(amt) && amt > 0) {
+                socket.emit('admin_action', { action: 'deposit', userId: uid, amount: parseFloat(amt) });
+                setTimeout(fetchUsers, 500);
+            }
+        }
+
+        function withdraw(uid) {
+            const amt = prompt("Enter amount to WITHDRAW:");
+            if(amt && !isNaN(amt) && amt > 0) {
+                socket.emit('admin_action', { action: 'withdraw', userId: uid, amount: parseFloat(amt) });
+                setTimeout(fetchUsers, 500);
+            }
+        }
+        
+        function approveRequest(requestId) {
+            if (confirm(`Approve request ID ${requestId}?`)) {
+                socket.emit('admin_approve_request', { requestId });
+                setTimeout(fetchPendingRequests, 500); // Refresh list
+                refreshStats(); // Update dashboard stats
+            }
+        }
+
+        function rejectRequest(requestId) {
+            const reason = prompt(`Reason for rejecting request ID ${requestId}:`);
+            if (reason !== null) { // Allow empty reason, but not cancel
+                socket.emit('admin_reject_request', { requestId, reason });
+                setTimeout(fetchPendingRequests, 500); // Refresh list
+                refreshStats(); // Update dashboard stats
+            }
+        }
+
+        function logout() {
+            localStorage.removeItem('adminUser');
+            localStorage.removeItem('adminPass');
+            if(socket) socket.disconnect();
+            location.reload();
+        }
+
+        function showNotification(data) {
+            const feed = document.getElementById('notif-feed');
+            const item = document.createElement('div');
+            item.className = 'notif-item';
+            // Adjust notification message based on data structure
+            item.innerHTML = `<div style="font-weight:bold;">${data.type || 'Alert'}</div><div>${data.message}</div>`;
+            feed.appendChild(item);
+            setTimeout(() => item.remove(), 5000);
+        }
+
+        function formatMoney(n) { return (n || 0).toLocaleString() + ' ETB'; }
+    </script>
+</body>
+</html>

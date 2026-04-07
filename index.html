@@ -1,0 +1,549 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <title>Pro Bingo</title>
+    <script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@700&family=Poppins:wght@500;700;900&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="public/style.css">
+</head>
+<body>
+
+<div id="status-bar">Waiting for next round...</div>
+
+<div class="app-container">
+    <div id="screen-loading" class="screen">
+        <div class="spinner"></div>
+        <div style="margin-top:10px;">Connecting...</div>
+    </div>
+
+    <div id="screen-auth" class="screen hidden">
+        <div class="auth-content">
+            <h1>BINGO</h1>
+            <input type="tel" id="inp-phone" class="input-field" placeholder="Phone Number">
+            <input type="text" id="inp-username" class="input-field" placeholder="Username">
+            <input type="password" id="inp-pass" class="input-field" placeholder="Password">
+            <button class="btn-large" onclick="handleAuth()" id="btn-auth-action">LOGIN</button>
+            <button onclick="toggleAuthMode()" class="btn-toggle-auth">Create Account</button>
+            <div id="auth-msg" class="auth-msg"></div>
+        </div>
+    </div>
+
+    <div id="screen-dashboard" class="screen hidden">
+        <div class="dash-header">
+            <div id="dash-username" class="dash-username">User</div>
+            <div class="header-actions">
+                <button onclick="openSettings()" class="btn-icon">⚙️</button>
+                <button onclick="logout()" class="btn-logout">Logout</button>
+            </div>
+        </div>
+        <div class="balance-card">
+            <div class="balance-label">YOUR BALANCE</div>
+            <div class="balance-amount"><span id="dash-balance">0</span> <span class="balance-currency">ETB</span></div>
+
+            <div class="play-button-container">
+                <button class="btn-play" onclick="enterGame()">PLAY BINGO</button>
+            </div>
+        </div>
+        <div class="recent-history">
+            <h3 style="padding: 0 15px;">Recent Activity</h3>
+            <div id="dashboard-history-list" class="history-list" style="padding: 0 15px;">
+                <!-- History items will be injected here -->
+            </div>
+            <div style="padding: 15px;">
+                <button class="dash-btn" style="width: 100%;" onclick="openHistory()">Show All History</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="screen-game" class="screen hidden">
+        
+        <div id="picker-screen" class="overlay">
+            <div class="picker-header">
+                <h2 class="picker-title">Select Cards</h2>
+                <div style="font-size:14px; color:var(--text-main); font-family:'Orbitron'; font-weight:bold;"><span id="picker-balance">0</span> </div>
+            </div>
+            <div style="display:flex; justify-content:space-between; padding:10px; background:#f1f5f9; border-radius:8px; margin-bottom:10px; border:1px solid #e2e8f0;">
+                <div class="pi-box"><div style="font-size:10px; color:#64748b;">SELECTED</div><div style="font-weight:bold; color:var(--text-main);" id="pi-count">0</div></div>
+                <div class="pi-box"><div style="font-size:10px; color:#64748b;">PRICE</div><div style="font-weight:bold; color:var(--brand);" id="pi-total">0</div></div>
+            </div>
+            <div class="grid-100" id="grid-100"></div>
+            <div class="picker-footer">
+                <button class="btn" style="background:white; color:#64748b; border:1px solid #cbd5e1; width:80px;" onclick="exitToDash()">Back</button>
+                <button class="btn" style="background:var(--brand); color:white; flex:1;" id="btn-join" onclick="confirmSelection()" disabled>Select Cards</button>
+            </div>
+        </div>
+
+            <div id="winner-screen" class="overlay" style="display:none; align-items:center; justify-content:center; text-align:center;">
+                <h1 style="font-size:60px; margin-bottom:0;">🏆</h1>
+                <h2 style="color:white; margin:10px 0;">WINNER</h2>
+                <div id="win-amount" style="color:white; font-family:'Orbitron'; font-size:30px; margin:20px 0;"></div>
+                <button class="win-btn" onclick="playAgain()">PLAY AGAIN</button>
+                <button class="win-btn" onclick="exitToDash()" >HOME</button>
+            </div>
+        <div class="game-layout">
+            <div class="top-stats">
+                <button class="btn-home-game" onclick="exitToDash()">HOME</button>
+                
+                <div class="ball-display-container">
+                    <div id="ball-drop" class="ball-drop">--</div>
+                </div>
+                
+                <div class="stats-group">
+                    <div class="stat-row"><span>CARDS</span><span class="stat-val" id="game-cards">0</span></div>
+                    <div class="stat-row"><span>POT</span><span class="stat-val gold-text" id="game-pot">0</span></div>
+                </div>
+            </div>
+
+            <div class="middle-content">
+                <div class="left-sidebar"><div id="ball-tray" class="ball-tray"></div></div>
+                <div id="game-area" class="game-area"></div>
+            </div>
+
+            <div class="bottom-bar">
+                <button class="btn btn-add" id="btn-add-card" onclick="openPicker()">+ CARD</button>
+                <button class="btn btn-claim" onclick="claimBingo()">BINGO!</button>
+            </div>
+        </div>
+    </div>
+
+
+    <div id="screen-history" class="screen hidden">
+        <div class="dash-header"><button onclick="exitHistory()" style="background:none; border:none; color:var(--text-main); font-size:24px;">←</button><div style="font-family:'Orbitron'; color:var(--text-main);">Activity</div><div></div></div>
+        <div id="history-container" class="history-list" style="padding:15px;overflow-y:auto;flex:1;"></div>
+    </div>
+    <div id="screen-settings" class="screen hidden">
+        <div class="dash-header"><button onclick="exitSettings()" style="background:none; border:none; color:var(--text-main); font-size:24px;">←</button><div style="font-family:'Orbitron'; color:var(--text-main);">Settings</div><div></div></div>
+        <div style="padding:15px;">
+            <h3 style="margin-top:0;">Change Password</h3>
+            <input type="password" id="set-old-pass" class="input-field" placeholder="Old Password">
+            <input type="password" id="set-new-pass" class="input-field" placeholder="New Password">
+            <button class="btn-large" onclick="changePassword()">CHANGE PASSWORD</button>
+            <div id="settings-msg" style="text-align:center; margin-top:10px;"></div>
+        </div>
+    </div>
+
+    <div id="custom-alert-overlay" class="overlay hidden">
+        <div id="custom-alert-box">
+            <p id="custom-alert-message"></p>
+            <button id="custom-alert-close" class="btn">OK</button>
+        </div>
+    </div>
+    <style> @keyframes zoomIn { 0% { transform: scale(0.8); opacity: 0; } 100% { transform: scale(1); opacity: 1; } } </style>
+</div>
+
+<script>
+    let currentUser=null, isSignup=false, socket=null;
+    let myOwned=new Set(), tempSelected=new Set(), currentGameState='LOBBY', isParticipant=false;
+    let savedMarks = {};
+    let takenCards = new Set();
+    let isJoining = false;
+
+    const tg = window.Telegram.WebApp;
+    tg.expand();
+
+    try { savedMarks = JSON.parse(localStorage.getItem('bingoMarks')) || {}; } catch(e){ savedMarks = {}; }
+    try { currentUser = JSON.parse(localStorage.getItem('u')); } catch(e){}
+
+    const socketOptions = currentUser ? { auth: { userId: currentUser.id } } : {};
+    try { socket = io(socketOptions); console.log("Socket initialized:", socket); } catch(e){ console.error("Socket initialization error:", e); }
+
+    if(currentUser) {
+        document.getElementById('screen-loading').classList.add('hidden');
+        showDash(currentUser);
+    } else {
+        document.getElementById('screen-loading').classList.add('hidden');
+        document.getElementById('screen-auth').classList.remove('hidden');
+    }
+
+    if(socket) {
+        socket.on('connect', () => { 
+            // If user exists in localStorage, re-authenticate the socket session
+            if (currentUser) {
+                socket.emit('authenticate', { userId: currentUser.id });
+            }
+            const tgUser = tg.initDataUnsafe?.user;
+            if(tgUser) socket.emit('telegram_login', tgUser.id); 
+        });
+
+        socket.on('login_success', (u) => { currentUser = u; localStorage.setItem('u', JSON.stringify(u)); showDash(u); });
+        
+        socket.on('error', (msg) => {
+            if(msg === 'User not found' && currentUser) return; 
+            showCustomAlert(msg); 
+            if (isJoining) {
+                isJoining = false;
+                updateBtn();
+            }
+        });
+        
+        socket.on('update_wallet', (bal) => { 
+            if(currentUser) currentUser.balance = bal;
+            document.getElementById('dash-balance').innerText = bal;
+            document.getElementById('picker-balance').innerText = bal + " ETB";
+        });
+
+        socket.on('game_state_change', (d) => {
+            const prevState = currentGameState;
+            currentGameState = d.status;
+            document.getElementById('game-pot').innerText = d.pot + " ETB";
+            document.getElementById('game-cards').innerText = d.cardsInPlay || 0;
+            
+            const addCardBtn = document.getElementById('btn-add-card');
+            if (d.status === 'PLAYING') {
+                document.getElementById('game-area').classList.add('game-started');
+                addCardBtn.disabled = true;
+            } else {
+                document.getElementById('game-area').classList.remove('game-started');
+                addCardBtn.disabled = false;
+            }
+            
+            if(d.status === 'LOBBY' && prevState !== 'LOBBY') {
+                isParticipant = false; myOwned.clear(); tempSelected.clear(); savedMarks = {}; 
+                localStorage.removeItem('bingoMarks');
+                updateGrid();
+                document.getElementById('game-area').innerHTML = ''; 
+                document.getElementById('status-bar').style.display='none';
+                
+                if(!document.getElementById('screen-game').classList.contains('hidden') && !isParticipant && !isJoining) {
+                    openPicker();
+                }
+            }
+            updateBtn();
+        });
+
+        socket.on('taken_cards_update', (ids) => {
+            console.log('Received taken_cards_update:', ids); // Added log
+            takenCards = new Set(ids);
+            updateGrid();
+        });
+
+        socket.on('init_cards', (d) => {
+            console.log('Received init_cards:', d); // Added log
+            isJoining = false;
+            if(!d || !d.cards || d.cards.length === 0) return;
+            myOwned.clear();
+            d.cards.forEach(c => myOwned.add(c.id));
+            isParticipant = true;
+            
+            document.getElementById('screen-dashboard').classList.add('hidden');
+            document.getElementById('screen-game').classList.remove('hidden');
+            document.getElementById('picker-screen').classList.add('hidden');
+            document.getElementById('picker-screen').style.display = 'none'; 
+
+            renderGame(d.cards);
+            updateGrid();
+        });
+
+        socket.on('number_drawn', (d) => {
+            console.log('Received number_drawn:', d); // Added log
+            const b = document.getElementById('ball-drop');
+            b.innerText = d.label.letter + d.label.num;
+            b.className = 'ball-drop anim-drop';
+            
+            let col = '#eab308';
+            if(d.num <= 15) col = '#3b82f6';
+            else if(d.num <= 30) col = '#ef4444';
+            else if(d.num <= 45) { col = '#64748b'; }
+            else if(d.num <= 60) col = '#22c55e';
+            
+            b.style.background = col;
+            
+            const mini = document.createElement('div');
+            mini.className = 'mini-ball';
+            mini.innerHTML = `<span class="mb-letter">${d.label.letter}</span><span class="mb-num">${d.num}</span>`;
+            mini.style.background = col;
+            document.getElementById('ball-tray').prepend(mini);
+            
+            document.querySelectorAll(`.n-${d.num}`).forEach(e => e.classList.add('hint'));
+        });
+
+        socket.on('restore_history', (d) => {
+            const tray = document.getElementById('ball-tray');
+            tray.innerHTML = '';
+            if(!d.history) return;
+            d.history.forEach(h => {
+                const mini = document.createElement('div');
+                mini.className = 'mini-ball';
+                mini.innerHTML = `<span class="mb-letter">${h.letter}</span><span class="mb-num">${h.num}</span>`;
+                let col = '#eab308';
+                if(h.num<=15) col='#3b82f6';
+                else if(h.num<=30) col='#ef4444';
+                else if(h.num<=45) { col='#64748b'; }
+                else if(h.num<=60) col='#22c55e';
+                mini.style.background=col;
+                tray.prepend(mini);
+            });
+        });
+
+        socket.on('game_over', (d) => {
+            document.getElementById('winner-screen').style.display='flex';
+            if (d.cardId) {
+                document.getElementById('win-amount').innerText = `WON: ${d.winAmount} ETB with Card #${d.cardId}`;
+            } else {
+                document.getElementById('win-amount').innerText = `Game Over! Pot was ${d.winAmount} ETB`;
+            }
+            isParticipant = false; 
+        });
+        
+        socket.on('history_data', (txs) => {
+             const fullHistoryContainer = document.getElementById('history-container');
+             const dashHistoryContainer = document.getElementById('dashboard-history-list');
+             
+             renderHistory(fullHistoryContainer, txs);
+             renderHistory(dashHistoryContainer, txs, 4); // Show 4 recent items
+        });
+    }
+
+    function toggleAuthMode() { 
+        isSignup = !isSignup; 
+        document.getElementById('btn-auth-action').innerText = isSignup ? "SIGN UP" : "LOGIN"; 
+        document.getElementById('inp-username').style.display = isSignup ? 'block' : 'none';
+        document.querySelector('.btn-toggle-auth').innerText = isSignup ? 'Already have an account? Login' : 'Create Account';
+    }
+    toggleAuthMode();
+
+    toggleAuthMode(); // Initially hide the username field
+    
+    async function handleAuth() {
+        const p = document.getElementById('inp-phone').value;
+        const pw = document.getElementById('inp-pass').value;
+        const u = document.getElementById('inp-username').value;
+        const url = isSignup ? '/api/signup' : '/api/login';
+        const body = isSignup ? {phone:p, password:pw, username:u} : {phone:p, password:pw};
+        try {
+            const res = await fetch(url, { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
+            const d = await res.json();
+            if(d.success) {
+                if(isSignup) { toggleAuthMode(); showCustomAlert("Success! Login now."); }
+                else { currentUser = d.user; localStorage.setItem('u', JSON.stringify(currentUser)); location.reload(); }
+            } else showCustomAlert(d.message);
+        } catch(e) { console.log(e); }
+    }
+
+    function showDash(u) {
+        document.getElementById('screen-auth').classList.add('hidden');
+        document.getElementById('screen-dashboard').classList.remove('hidden');
+        document.getElementById('dash-username').innerText = u.username;
+        document.getElementById('dash-balance').innerText = u.balance;
+        socket.emit('get_history');
+    }
+
+    function renderHistory(container, transactions, limit) {
+        if (!container) return;
+        container.innerHTML = '';
+        if (!transactions.length) {
+            container.innerHTML = '<div style="text-align:center;color:white;margin-top:20px;">No history</div>';
+            return;
+        }
+        const itemsToShow = limit ? transactions.slice(0, limit) : transactions;
+        let html = '';
+        itemsToShow.forEach(t => {
+            const isWin = t.amount > 0;
+            html += `<div class="hist-card"><div style="flex:1"><div style="font-weight:bold;color:white;font-size:14px;">${t.description}</div><div style="font-size:10px;color:#aaa;">${new Date(t.created_at).toLocaleString()}</div></div><div style="font-family:'Orbitron';font-weight:bold;color:${isWin?'var(--success)':'#94a3b8'};">${isWin?'+':''}${t.amount}</div></div>`;
+        });
+        container.innerHTML = html;
+    }
+
+    function logout() { localStorage.removeItem('u'); location.reload(); }
+
+    function enterGame() {
+        document.getElementById('screen-dashboard').classList.add('hidden');
+        document.getElementById('screen-game').classList.remove('hidden');
+        
+        if(!isParticipant) {
+            openPicker();
+        } else {
+            document.getElementById('picker-screen').classList.add('hidden');
+            document.getElementById('picker-screen').style.display='none';
+        }
+    }
+
+    function exitToDash() {
+        document.getElementById('screen-game').classList.add('hidden');
+        document.getElementById('screen-dashboard').classList.remove('hidden');
+    }
+
+    function openPicker() {
+        document.getElementById('picker-screen').classList.remove('hidden');
+        document.getElementById('picker-screen').style.display='flex';
+        tempSelected.clear(); 
+        updateGrid();
+        updateBtn();
+    }
+
+    function playAgain() {
+        document.getElementById('winner-screen').style.display='none';
+        if(currentGameState === 'LOBBY') openPicker();
+        else document.getElementById('status-bar').style.display='block';
+    }
+    
+    function openHistory() { document.getElementById('screen-dashboard').classList.add('hidden'); document.getElementById('screen-history').classList.remove('hidden'); socket.emit('get_history'); }
+    function exitHistory() { document.getElementById('screen-history').classList.add('hidden'); document.getElementById('screen-dashboard').classList.remove('hidden'); }
+    function openSettings() { document.getElementById('screen-dashboard').classList.add('hidden'); document.getElementById('screen-settings').classList.remove('hidden'); }
+    function exitSettings() { document.getElementById('screen-settings').classList.add('hidden'); document.getElementById('screen-dashboard').classList.remove('hidden'); }
+    
+
+    async function changePassword(){
+        const oldP = document.getElementById('set-old-pass').value;
+        const newP = document.getElementById('set-new-pass').value;
+        if(!oldP || !newP) return showCustomAlert("Fill all fields");
+        const res = await fetch('/api/change_password', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ userId: currentUser.id, oldPassword: oldP, newPassword: newP }) });
+        const d = await res.json();
+        const msg = document.getElementById('settings-msg');
+        msg.innerText = d.message || (d.success ? "Password Updated!" : "Error");
+        msg.style.color = d.success ? "var(--success)" : "red";
+        if(d.success) { document.getElementById('set-old-pass').value=''; document.getElementById('set-new-pass').value=''; }
+    }
+
+    function createChipClickHandler(i) {
+        return function() {
+            console.log(`Chip ${i} clicked. takenCards: ${[...takenCards]}, myOwned: ${[...myOwned]}, tempSelected: ${[...tempSelected]}`);
+            if(takenCards.has(i) || myOwned.has(i)) return;
+            if(tempSelected.has(i)) {
+                tempSelected.delete(i);
+            } else {
+                // If the clicked chip is NOT in tempSelected, the user is trying to select it.
+                // We need to check if adding it would exceed the total limit of 2.
+                if (myOwned.size + tempSelected.size < 2) {
+                    tempSelected.add(i);
+                } else {
+                    showCustomAlert("You can only play with a maximum of 2 cards in total.");
+                }
+            }
+            updateGrid();
+            updateBtn();
+        }
+    }
+
+    const gridEl = document.getElementById('grid-100');
+    for(let i=1; i<=100; i++){
+        const d = document.createElement('div');
+        d.className = 'chip';
+        d.innerText = i;
+        d.id = `chip-${i}`;
+        d.onclick = createChipClickHandler(i);
+        gridEl.appendChild(d);
+    }
+
+    function updateGrid() {
+        for(let i=1; i<=100; i++) {
+            const el = document.getElementById(`chip-${i}`);
+            el.className = 'chip';
+            if(myOwned.has(i)) el.classList.add('owned');
+            else if(takenCards.has(i)) el.classList.add('taken');
+            else if(tempSelected.has(i)) el.classList.add('selected');
+        }
+    }
+
+    function updateBtn() {
+        const btnJoin = document.getElementById('btn-join');
+        const btnAddCard = document.getElementById('btn-add-card'); // Get the + CARD button
+
+        // Logic for btnJoin (inside picker)
+        const count = tempSelected.size;
+        const isLobby = currentGameState === 'LOBBY';
+        document.getElementById('pi-count').innerText = count;
+        document.getElementById('pi-total').innerText = (count*10) + " ETB";
+        if(count > 0 && isLobby) {
+            btnJoin.disabled = false; btnJoin.innerText = "CONFIRM & PAY"; btnJoin.style.background = "var(--brand)"; btnJoin.style.color = "white";
+        } else {
+            btnJoin.disabled = true; btnJoin.style.background = "#e2e8f0"; btnJoin.style.color = "#94a3b8"; btnJoin.innerText = isLobby ? "SELECT CARDS" : "WAIT FOR ROUND";
+        }
+
+        // Logic for btnAddCard (in game screen) - Disable if 2 cards are already owned
+        if (btnAddCard) {
+            btnAddCard.disabled = (myOwned.size >= 2);
+        }
+    }
+
+    function confirmSelection() {
+        isJoining = true;
+        document.getElementById('btn-join').innerText = "Processing...";
+        socket.emit('join_game', {cardIds: Array.from(tempSelected)});
+    }
+
+    function renderGame(cards) {
+        const area = document.getElementById('game-area');
+        area.innerHTML = '';
+        area.className = `game-area layout-${cards.length}`;
+
+        cards.forEach(c => {
+            const cardEl = document.createElement('div');
+            cardEl.className = 'bingo-card';
+            
+            const head = document.createElement('div');
+            head.className = 'card-head';
+            head.innerText = `CARD #${c.id}`;
+            cardEl.appendChild(head);
+
+            const grid = document.createElement('div');
+            grid.className = 'card-grid';
+
+            ['B','I','N','G','O'].forEach(l => {
+                const cel = document.createElement('div');
+                cel.className = 'header-cell';
+                cel.innerText = l;
+                if(l=='B') cel.style.color='#3b82f6';
+                if(l=='I') cel.style.color='#ef4444';
+                if(l=='N') cel.style.color='#0f172a';
+                if(l=='G') cel.style.color='#22c55e';
+                if(l=='O') cel.style.color='#eab308';
+                grid.appendChild(cel);
+            });
+
+            for(let i=0; i<5; i++) {
+                ['B','I','N','G','O'].forEach(col => {
+                    if(!c.data || !c.data[col]) return; 
+                    const num = c.data[col][i];
+                    const cel = document.createElement('div');
+                    cel.className = `n-cell n-${num}`;
+                    if(num === 0) {
+                        cel.classList.add('marked','free');
+                        cel.innerText = '★';
+                    } else {
+                        cel.innerText = num;
+                        if(savedMarks[c.id] && savedMarks[c.id].includes(num)) cel.classList.add('marked');
+                        cel.onclick = () => {
+                            cel.classList.toggle('marked');
+                            if(!savedMarks[c.id]) savedMarks[c.id] = [];
+                            if(cel.classList.contains('marked')) {
+                                if(!savedMarks[c.id].includes(num)) savedMarks[c.id].push(num);
+                            } else {
+                                savedMarks[c.id] = savedMarks[c.id].filter(x => x !== num);
+                            }
+                            localStorage.setItem('bingoMarks', JSON.stringify(savedMarks));
+                        };
+                    }
+                    grid.appendChild(cel);
+                });
+            }
+            cardEl.appendChild(grid);
+            area.appendChild(cardEl);
+        });
+    }
+
+    function claimBingo() { socket.emit('claim_bingo'); }
+
+    function showCustomAlert(message) {
+        const overlay = document.getElementById('custom-alert-overlay');
+        if (!overlay) return; // safety check
+        document.getElementById('custom-alert-message').innerText = message;
+        overlay.classList.remove('hidden');
+        overlay.style.display = 'flex'; // Make sure it's visible
+        document.getElementById('custom-alert-close').onclick = () => {
+            overlay.classList.add('hidden');
+            overlay.style.display = 'none';
+        };
+    }
+    function closePickerScreen() {
+        document.getElementById('picker-screen').classList.add('hidden');
+        document.getElementById('picker-screen').style.display='none';
+    }
+
+</script>
+</body>
+</html>

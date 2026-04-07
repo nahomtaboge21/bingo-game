@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>Pro Bingo - Game</title>
+    <script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@700&family=Poppins:wght@500;700;900&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="public/style.css">
+</head>
+<body>
+
+<div class="app-container">
+    <div id="status-bar" style="display: none; position: absolute; top: 10px; left: 50%; transform: translateX(-50%); background-color: rgba(0,0,0,0.8); color: white; padding: 10px 20px; border-radius: 8px; z-index: 3000;"></div>
+    <div id="picker-screen" class="overlay hidden">
+        <div class="picker-header">
+            <div style="font-family:'Orbitron'; font-size:20px; color:var(--text-main);">Select Cards</div>
+            <div style="font-weight:bold; color:var(--text-main);"><span id="picker-balance">0</span> ETB</div>
+        </div>
+        <div class="grid-100" id="grid-100"></div>
+        <div class="picker-footer">
+            <button class="btn-game" style="background:white; color:#64748b; border:1px solid #cbd5e1; width:80px;" onclick="goHome()">Back</button>
+            <button class="btn-game" style="background:var(--brand); flex:1;" id="btn-join" onclick="confirmSelection()" disabled>Select Cards</button>
+        </div>
+    </div>
+
+    <div id="winner-screen" class="overlay hidden">
+        <h1 style="font-size:60px; color:white; margin:0;">🏆</h1>
+        <h2 style="color:white;">WINNER</h2>
+        <div id="win-amount" style="color:white; font-family:'Orbitron'; font-size:30px; margin:20px 0;"></div>
+        <button class="btn-game" style="background:white; color:var(--brand); padding:15px; margin-top:20px;" onclick="playAgain()">PLAY AGAIN</button>
+    </div>
+
+    <div class="game-layout">
+        <div class="top-stats">
+            <button class="btn-home-game" onclick="goHome()">HOME</button>
+            <div class="ball-display-container"><div id="ball-drop" class="ball-drop">--</div></div>
+            <div class="stats-group">
+                <div>Cards: <span id="game-cards">0</span></div>
+                <div>Pot: <span class="gold-text" id="game-pot">0</span></div>
+            </div>
+        </div>
+        <div class="middle-content">
+            <div class="left-sidebar"><div id="ball-tray" class="ball-tray"></div></div>
+            <div id="game-area" class="game-area"></div>
+        </div>
+        <div class="bottom-bar">
+            <button class="btn-game btn-add" onclick="openPicker()">+ CARD</button>
+            <button class="btn-game btn-claim" onclick="claimBingo()">BINGO!</button>
+        </div>
+    </div>
+</div>
+<script>
+    let currentUser=null, socket=null;
+    let myOwnedCards=new Set(), tempSelected=new Set(), currentGameState='LOBBY', isParticipant=false, isJoining=false;
+    let savedMarks={}, takenCards=new Set();
+
+    // CHECK AUTH
+    try {
+        const u = localStorage.getItem('u');
+        if(u) currentUser = JSON.parse(u);
+    } catch(e){}
+
+    if(!currentUser) window.location.href = "index.html"; // Redirect if not logged in
+
+    const socketOptions = currentUser ? { auth: { userId: currentUser.id } } : {};
+    try { socket = io(socketOptions); } catch(e){ console.error(e); }
+
+    function goHome() { window.location.href = "index.html"; }
+
+    function showStatus(message, duration = 3000) {
+        const statusBar = document.getElementById('status-bar');
+        if (!statusBar) return;
+        statusBar.innerText = message;
+        statusBar.style.display = 'block';
+        setTimeout(() => {
+            statusBar.style.display = 'none';
+        }, duration);
+    }
+
+    if(socket) {
+        socket.on('connect', () => { 
+            if(currentUser.id) socket.emit('manual_login', currentUser.id); 
+        });
+
+        socket.on('error', (msg) => {
+            if (msg === 'Game running') {
+                showStatus("Game in progress. You can pre-select cards for the next round.", 5000);
+            } else {
+                showStatus(msg);
+            }
+        });
+
+        socket.on('update_wallet', (bal) => { 
+            if(currentUser) { currentUser.balance = bal; localStorage.setItem('u', JSON.stringify(currentUser)); }
+            if(document.getElementById('picker-balance')) document.getElementById('picker-balance').innerText = bal + " ETB";
+        });
+
+        socket.on('game_state_change', (d) => {
+            document.getElementById('game-pot').innerText = d.pot;
+            document.getElementById('game-cards').innerText = d.cardsInPlay;
+            currentGameState = d.status;
+
+            if (d.status === 'LOBBY') {
+                isParticipant = false;
+                document.getElementById('winner-screen').classList.add('hidden');
+                if (myOwnedCards.size > 0) { // If user already owns cards, keep picker hidden
+                    document.getElementById('picker-screen').classList.add('hidden');
+                } else {
+                    openPicker(); // Otherwise, open picker for card selection
+                }
+            } else if (d.status === 'PLAYING') {
+                if (!isParticipant && !isJoining && myOwnedCards.size === 0) { // If not a participant, not joining, and has no cards, open picker
+                    openPicker();
+                } else { // Otherwise, if participant or joining or already has cards, hide picker
+                    document.getElementById('picker-screen').classList.add('hidden');
+                    window.location.href = window.location.pathname + '?v=' + new Date().getTime();
+                }
+            }
+            updateBtn();
+        });
+
+        socket.on('taken_cards_update', (ids) => { takenCards = new Set(ids); updateGrid(); });
+        
+        socket.on('clear_board', () => {
+             document.getElementById('ball-tray').innerHTML = '';
+             document.getElementById('ball-drop').innerText = '--';
+             myOwnedCards.clear(); // Clear owned cards for new round
+        });
+
+        socket.on('init_cards', (d) => {
+            console.log('init_cards received, reloading page...');
+            isJoining = false;
+            isParticipant = true;
+            // document.getElementById('picker-screen').classList.add('hidden'); // Original: Hide picker
+            // renderGame(d.cards); // Original: Render game with new cards
+            window.location.href = window.location.pathname + '?v=' + new Date().getTime();
+        });
+
+        socket.on('number_drawn', (d) => {
+            const b = document.getElementById('ball-drop');
+            b.innerText = d.label.letter + d.label.num;
+            b.className = 'ball-drop anim-drop';
+            let col = '#eab308';
+            if(d.num<=15) col='#3b82f6'; else if(d.num<=30) col='#ef4444'; else if(d.num<=45) col='#64748b'; else if(d.num<=60) col='#22c55e';
+            b.style.background = col;
+            
+            const mini = document.createElement('div');
+            mini.className = 'mini-ball';
+            mini.innerHTML = `<span class="mb-letter">${d.label.letter}</span><span class="mb-num">${d.num}</span>`;
+            mini.style.background = col;
+            document.getElementById('ball-tray').prepend(mini);
+            document.querySelectorAll(`.n-${d.num}`).forEach(e => e.classList.add('marked'));
+        });
+
+        socket.on('game_over', (d) => {
+             document.getElementById('winner-screen').classList.remove('hidden');
+             document.getElementById('win-amount').innerText = d.winAmount;
+             isParticipant = false; 
+             // Clear ball history immediately on game over
+             document.getElementById('ball-tray').innerHTML = '';
+             document.getElementById('ball-drop').innerText = '--';
+        });
+    }
+
+    function openPicker() {
+        document.getElementById('picker-screen').classList.remove('hidden');
+        updateGrid();
+        updateBtn();
+    }
+    function playAgain() {
+        document.getElementById('winner-screen').classList.add('hidden');
+        openPicker();
+    }
+    function confirmSelection() {
+        console.log('confirmSelection called, emitting join_game...');
+        isJoining = true;
+        document.getElementById('btn-join').innerText = "Joining...";
+        socket.emit('join_game', {cardIds: Array.from(tempSelected)});
+    }
+    
+    // GRID
+    const gridEl = document.getElementById('grid-100');
+    for(let i=1; i<=100; i++){
+        const d = document.createElement('div');
+        d.className = 'chip'; d.innerText = i; d.id = `chip-${i}`;
+        d.onclick = () => {
+            if(takenCards.has(i)) return;
+            if(tempSelected.has(i)) {
+                tempSelected.delete(i);
+            } else if(tempSelected.size < 2) {
+                tempSelected.add(i);
+            } else {
+                alert("You can only select a maximum of 2 cards.");
+            }
+            updateGrid(); updateBtn();
+        }
+        gridEl.appendChild(d);
+    }
+    function updateGrid() {
+        for(let i=1; i<=100; i++) {
+            const el = document.getElementById(`chip-${i}`); el.className = 'chip';
+            if(takenCards.has(i)) el.classList.add('taken');
+            else if(tempSelected.has(i)) el.classList.add('selected');
+        }
+    }
+    function updateBtn() {
+        const btn = document.getElementById('btn-join');
+        const hasSelection = tempSelected.size > 0;
+
+        if (currentGameState === 'PLAYING' && !isParticipant) {
+            btn.disabled = true;
+            btn.innerText = 'Waiting for Next Round';
+        } else { // LOBBY or ENDED
+            btn.disabled = !hasSelection;
+            if (hasSelection) {
+                btn.innerText = `Confirm ${tempSelected.size} Card(s)`;
+            } else {
+                btn.innerText = 'Select Cards';
+            }
+        }
+    }
+    
+    function renderGame(cards) {
+        const area = document.getElementById('game-area'); area.innerHTML = ''; area.className = `game-area layout-${cards.length}`;
+        cards.forEach(c => {
+            const el = document.createElement('div'); el.className='bingo-card';
+            const head = document.createElement('div'); head.className='card-head'; head.innerText=`CARD #${c.id}`; el.appendChild(head);
+            const grid = document.createElement('div'); grid.className='card-grid';
+            ['B','I','N','G','O'].forEach(l => { const d=document.createElement('div'); d.className='header-cell'; d.innerText=l; grid.appendChild(d); });
+            for(let i=0; i<5; i++) { ['B','I','N','G','O'].forEach(col => { const num=c.data[col][i]; const cell=document.createElement('div'); cell.className=`n-cell n-${num}`; cell.innerText=num===0?'★':num; grid.appendChild(cell); }); }
+            el.appendChild(grid); area.appendChild(el);
+        });
+    }
+    function claimBingo() { socket.emit('claim_bingo'); }
+</script>
+</body>
+</html>
